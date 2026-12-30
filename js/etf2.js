@@ -9,37 +9,33 @@ var sortColumn = -1;
 var asc = true;
 var renderVersion = 0;
 var renderChunkSize = 200;
+var dataSource = document.currentScript.dataset.source || "funetf";
 
 document.getElementById("search").addEventListener("input", filterData);
 document.getElementById("popupClose").onclick = () => {
   document.getElementById("popup").style.display = "none";
 };
 
-loadDefaultCsv();
+loadDefaultJson();
 
-async function loadDefaultCsv() {
+async function loadDefaultJson() {
+  const source = dataSource === "naver" ? "naver" : "funetf";
+  const path = source === "naver"
+    ? "./data/naver-etf.json"
+    : "./data/fun-etf.json";
   try {
-    const response = await fetch("./data/etf2.csv");
-    const text = await response.text();
-    parseCsv(text);
+    const items = await ETFJson.loadJSON(path);
+    headers = source === "naver" ? ETFJson.naverHeaders : ETFJson.funetfHeaders;
+    data = source === "naver"
+      ? ETFJson.naverRows(items)
+      : ETFJson.funetfRows(items);
+    filtered = [...data];
+    page = 1;
+    render();
   } catch (err) {
-    document.getElementById("tableArea").innerHTML = "data/etf2.csv 파일을 찾을 수 없습니다.";
+    document.getElementById("tableArea").textContent = `${path} 파일을 불러오지 못했습니다.`;
     console.error(err);
   }
-}
-
-function parseCsv(csv) {
-  const rows = csv.trim().split(/\r?\n/);
-  headers = rows[0].split(",");
-
-  data = [];
-  for (let i = 1; i < rows.length; i++) {
-    data.push(rows[i].split(","));
-  }
-
-  filtered = [...data];
-  page = 1;
-  render();
 }
 
 function render() {
@@ -87,7 +83,7 @@ function renderRow(row) {
     if (header === "종목코드") {
       css = "code";
     }
-    if (["등락률", "3개월수익률"].includes(header)) {
+    if (isReturnColumn(header) && col !== "") {
       css += ` ${Number(col) >= 0 ? "up" : "down"}`;
     }
 
@@ -106,7 +102,13 @@ function isNumberColumn(header) {
   return [
     "현재가",
     "NAV",
+    "1일수익률",
+    "1주수익률",
+    "1개월수익률",
     "3개월수익률",
+    "6개월수익률",
+    "연초이후수익률",
+    "1년수익률",
     "거래량",
     "거래대금",
     "시가총액(억)",
@@ -116,8 +118,22 @@ function isNumberColumn(header) {
   ].includes(header.replace(/^\uFEFF/, "").trim());
 }
 
+function isReturnColumn(header) {
+  return [
+    "등락률",
+    "1일수익률",
+    "1주수익률",
+    "1개월수익률",
+    "3개월수익률",
+    "6개월수익률",
+    "연초이후수익률",
+    "1년수익률"
+  ].includes(header);
+}
+
 function formatValue(header, value) {
-  if (value === undefined || value === null || value.trim() === "") {
+  value = String(value ?? "").trim();
+  if (value === "") {
     return "";
   }
 
@@ -142,7 +158,7 @@ function formatValue(header, value) {
     return Math.floor(number).toLocaleString("ko-KR");
   }
 
-  if (["3개월수익률", "등락률", "배당수익률", "총보수"].includes(header)) {
+  if (isReturnColumn(header) || ["배당수익률", "총보수"].includes(header)) {
     return `${number.toLocaleString("ko-KR", {
       minimumFractionDigits: 2,
       maximumFractionDigits: 2
@@ -157,12 +173,15 @@ function formatValue(header, value) {
 
 function filterData() {
   const keyword = document.getElementById("search").value.toLowerCase();
-  const nameIndex = headers.findIndex(header =>
-    header.replace(/^\uFEFF/, "").trim() === "종목명"
-  );
+  const searchableIndices = headers
+    .map((header, index) => ({ header: header.replace(/^\uFEFF/, "").trim(), index }))
+    .filter(({ header }) => ["종목명", "종목코드"].includes(header))
+    .map(({ index }) => index);
 
   filtered = data.filter(row =>
-    String(row[nameIndex] || "").toLowerCase().includes(keyword)
+    searchableIndices.some(index =>
+      String(row[index] || "").toLowerCase().includes(keyword)
+    )
   );
   page = 1;
   render();

@@ -8,25 +8,42 @@ var pageSize = 50;
 var sortColumn = -1;
 var asc = true;
 
-var csvPath = document.currentScript.dataset.csv;
+var dataSource = document.currentScript.dataset.source || "funetf";
+var watchlistPath = document.currentScript.dataset.watchlist;
 
 document.getElementById("popupClose").onclick = () => {
     document.getElementById("popup").style.display = "none";
 };
 
-async function loadWatchlistCsv() {
-    const response = await fetch(csvPath);
-    const text = await response.text();
-    parseCsv(text);
-}
-
-function parseCsv(csv) {
-    const rows = csv.trim().split(/\r?\n/);
-    headers = rows[0].split(",");
-    data = rows.slice(1).map(row => row.split(","));
-    filtered = [...data];
-    page = 1;
-    render();
+async function loadWatchlistJson() {
+    try {
+        const dataPath = dataSource === "naver"
+            ? "./data/naver-etf.json"
+            : "./data/fun-etf.json";
+        const [codesText, items] = await Promise.all([
+            fetch(watchlistPath).then(response => {
+                if (!response.ok) {
+                    throw new Error(`${watchlistPath} 요청 실패 (${response.status})`);
+                }
+                return response.text();
+            }),
+            ETFJson.loadJSON(dataPath)
+        ]);
+        const codes = new Set(
+            codesText.split(/\r?\n/).map(code => code.trim()).filter(Boolean)
+        );
+        headers = dataSource === "naver" ? ETFJson.naverHeaders : ETFJson.funetfHeaders;
+        const rows = dataSource === "naver"
+            ? ETFJson.naverRows(items)
+            : ETFJson.funetfRows(items);
+        data = rows.filter(row => codes.has(row[0].trim()));
+        filtered = [...data];
+        page = 1;
+        render();
+    } catch (error) {
+        document.getElementById("tableArea").textContent = "관심 ETF 데이터를 불러오지 못했습니다.";
+        console.error(error);
+    }
 }
 
 function render() {
@@ -43,7 +60,7 @@ function render() {
         row.forEach((value, index) => {
             const header = headers[index].replace(/^\uFEFF/, "");
             let css = isNumberColumn(header) ? "number" : "text";
-            if (["등락률", "3개월수익률"].includes(header)) {
+            if (isReturnColumn(header) && value !== "") {
                 css += ` ${Number(value) >= 0 ? "up" : "down"}`;
             }
             if (header === "종목명") {
@@ -60,13 +77,28 @@ function render() {
 
 function isNumberColumn(header) {
     return [
-        "현재가", "NAV", "3개월수익률", "거래량", "거래대금",
+        "현재가", "NAV", "1일수익률", "1주수익률", "1개월수익률",
+        "3개월수익률", "6개월수익률", "연초이후수익률", "1년수익률",
+        "거래량", "거래대금",
         "시가총액(억)", "등락률", "배당수익률", "총보수"
     ].includes(header.replace(/^\uFEFF/, "").trim());
 }
 
+function isReturnColumn(header) {
+    return [
+        "등락률",
+        "1일수익률",
+        "1주수익률",
+        "1개월수익률",
+        "3개월수익률",
+        "6개월수익률",
+        "연초이후수익률",
+        "1년수익률"
+    ].includes(header);
+}
+
 function formatValue(header, value) {
-    const trimmedValue = value.trim();
+    const trimmedValue = String(value ?? "").trim();
     if (trimmedValue === "") return "";
 
     if (header === "종목코드") return escapeHtml(trimmedValue);
@@ -86,7 +118,7 @@ function formatValue(header, value) {
         return Math.floor(number).toLocaleString("ko-KR");
     }
 
-    if (["3개월수익률", "등락률", "배당수익률", "총보수"].includes(header)) {
+    if (isReturnColumn(header) || ["배당수익률", "총보수"].includes(header)) {
         return `${number.toLocaleString("ko-KR", {
             minimumFractionDigits: 2,
             maximumFractionDigits: 2
@@ -163,4 +195,4 @@ function escapeAttribute(value) {
     return escapeHtml(value).replaceAll("`", "&#96;");
 }
 
-loadWatchlistCsv();
+loadWatchlistJson();

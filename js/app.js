@@ -1,14 +1,33 @@
+const sources = [
+  { id: "funetf", label: "FUNETF" },
+  { id: "naver", label: "Naver" }
+];
 const pages = [
-  { id: "etf2", label: "전체 ETF", html: "html/etf2.html", script: "js/etf2.js" }
+  {
+    id: "all",
+    label: "전체 ETF",
+    html: "html/etf2.html",
+    script: "js/etf2.js"
+  }
 ];
 
+const sourceSelect = document.getElementById("sourceSelect");
 const nav = document.getElementById("nav");
 const app = document.getElementById("app");
+let currentSource = "funetf";
+let currentPage = "all";
 
-function renderNav(currentId) {
+function renderSourceSwitch() {
+  sourceSelect.innerHTML = sources
+    .map(source => `<option value="${source.id}">${source.label}</option>`)
+    .join("");
+  sourceSelect.value = currentSource;
+}
+
+function renderNav() {
   nav.innerHTML = pages
     .map(page => `
-      <a href="#" data-page="${page.id}" class="${page.id === currentId ? "active" : ""}">
+      <a href="#" data-page="${page.id}" class="${page.id === currentPage ? "active" : ""}">
         ${page.label}
       </a>
     `)
@@ -17,15 +36,15 @@ function renderNav(currentId) {
   nav.querySelectorAll("a[data-page]").forEach(link => {
     link.addEventListener("click", event => {
       event.preventDefault();
-      const pageId = link.dataset.page;
-      loadPage(pageId);
+      loadPage(link.dataset.page);
     });
   });
 }
 
-function setPageParam(pageId) {
+function setPageParams() {
   const url = new URL(window.location.href);
-  url.searchParams.set("page", pageId);
+  url.searchParams.set("page", currentPage);
+  url.searchParams.set("source", currentSource);
   window.history.replaceState({}, "", url);
 }
 
@@ -37,9 +56,10 @@ async function loadPage(pageId) {
   }
   const html = await response.text();
 
+  currentPage = page.id;
   app.innerHTML = html;
-  renderNav(page.id);
-  setPageParam(page.id);
+  renderNav();
+  setPageParams();
 
   const existingScript = document.querySelector("script[data-page-script]");
   if (existingScript) {
@@ -48,12 +68,24 @@ async function loadPage(pageId) {
 
   const script = document.createElement("script");
   script.src = page.script;
-  if (page.csv) {
-    script.dataset.csv = page.csv;
+  script.dataset.source = currentSource;
+  if (page.watchlist) {
+    script.dataset.watchlist = page.watchlist;
   }
   script.dataset.pageScript = "true";
   document.body.appendChild(script);
 }
+
+function selectSource(sourceId) {
+  if (!sources.some(source => source.id === sourceId) || sourceId === currentSource) {
+    return;
+  }
+  currentSource = sourceId;
+  renderSourceSwitch();
+  loadPage(currentPage);
+}
+
+sourceSelect.addEventListener("change", () => selectSource(sourceSelect.value));
 
 async function discoverWatchlistPages() {
   try {
@@ -64,20 +96,19 @@ async function discoverWatchlistPages() {
 
     const files = await response.json();
     files.forEach(file => {
-      const match = file.match(/^etf_watchlist(\d+)\.csv$/);
+      const match = file.match(/^watchlist(\d+)$/);
       if (!match) {
         return;
       }
 
       const suffix = match[1];
-      const csv = `./data/${file}`;
-    pages.push({
-      id: `watchlist-csv-${suffix}`,
-      label: `관심 ETF ${suffix}`,
-      html: "html/watchlist-csv.html",
-      script: "js/watchlist-csv.js",
-      csv
-    });
+      pages.push({
+        id: `watchlist-${suffix}`,
+        label: `관심 ETF ${suffix}`,
+        html: "html/watchlist-json.html",
+        script: "js/watchlist-json.js",
+        watchlist: `./data/${file}.txt`
+      });
     });
   } catch (error) {
     console.error("watchlist 목록 확인 실패", error);
@@ -85,20 +116,28 @@ async function discoverWatchlistPages() {
 }
 
 async function initialize() {
-  const initialPage = new URLSearchParams(window.location.search).get("page") || "etf2";
-  const isWatchlistPage = initialPage.startsWith("watchlist-csv-");
+  const params = new URLSearchParams(window.location.search);
+  const requestedPage = params.get("page");
+  const legacySource = ["funetf", "naver"].includes(requestedPage)
+    ? requestedPage
+    : requestedPage === "etf2"
+      ? "funetf"
+      : null;
 
-  if (!isWatchlistPage) {
-    loadPage(initialPage);
-  }
+  currentSource = sources.some(source => source.id === params.get("source"))
+    ? params.get("source")
+    : legacySource || "funetf";
+  currentPage = legacySource
+    ? "all"
+    : requestedPage || "all";
 
   await discoverWatchlistPages();
-
-  if (isWatchlistPage) {
-    loadPage(initialPage);
-  } else {
-    renderNav(initialPage);
+  if (!pages.some(page => page.id === currentPage)) {
+    currentPage = "all";
   }
+
+  renderSourceSwitch();
+  await loadPage(currentPage);
 }
 
 initialize();

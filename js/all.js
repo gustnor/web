@@ -1,11 +1,7 @@
 async function loadETF() {
-    const response = await fetch("./data/etf.csv");
-    const text = await response.text();
-    const rows = text
-        .trim()
-        .split(/\r?\n/)
-        .map(row => row.split(","));
-    const headers = rows[0];
+    const items = await ETFJson.loadJSON("./data/naver-etf.json");
+    const rows = ETFJson.naverRows(items);
+    const headers = ETFJson.naverHeaders;
     const table = document.getElementById("table");
 
     if (!table) {
@@ -19,7 +15,7 @@ async function loadETF() {
     html += "</tr></thead>";
     html += "<tbody>";
 
-    rows.slice(1).forEach(columns => {
+    rows.forEach(columns => {
         if (!columns.length || !columns[0]) {
             return;
         }
